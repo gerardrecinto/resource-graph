@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>resource-graph: what can reach your data</title>
+<meta name="description" content="A Go service that maps cloud resources and how they connect, finds what the internet can reach, and shows what breaks when one resource fails. The graph code on this page is the real Go code, running as WebAssembly.">
+<style>
+:root{--bg:#0a0f1d;--panel:#111a30;--line:#22305a;--txt:#e6ecff;--mut:#93a1c9;--cy:#5eead4;--red:#fb7185;--amb:#fbbf24;--vio:#a78bfa}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+a{color:var(--cy)}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+header{padding:56px 0 24px}
+.tag{display:inline-block;color:var(--cy);border:1px solid var(--line);border-radius:99px;padding:3px 12px;font-size:13px}
+h1{font-size:clamp(34px,6vw,60px);line-height:1.05;margin:16px 0 12px;letter-spacing:-.02em}
+h1 em{font-style:normal;background:linear-gradient(90deg,var(--cy),var(--vio));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{color:var(--mut);max-width:720px;font-size:18px}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--txt);padding:9px 16px;border-radius:10px;font:inherit;font-size:14px;cursor:pointer;text-decoration:none}
+.btn:hover,.btn.on{border-color:var(--cy);color:var(--cy)}
+.btn.red.on{border-color:var(--red);color:var(--red)}
+.lab{display:grid;grid-template-columns:1fr 340px;gap:16px;margin:12px 0 8px}
+@media(max-width:860px){.lab{grid-template-columns:1fr}}
+.stage{position:relative;background:radial-gradient(1200px 500px at 30% 0,#14214a 0,var(--panel) 60%);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+canvas{display:block;width:100%;height:520px;touch-action:none}
+.hint{position:absolute;left:14px;bottom:10px;font-size:13px;color:var(--mut);pointer-events:none}
+.side{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.side h3{margin:0;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+pre{margin:0;background:#0a1024;border:1px solid var(--line);border-radius:10px;padding:10px;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;overflow:auto;max-height:200px;color:#cfe}
+.stat{display:flex;gap:16px;font-size:14px;color:var(--mut)}
+.stat b{color:var(--txt);font-size:20px;display:block}
+.stat .r b{color:var(--red)}
+.diff{font-size:14px;color:var(--mut);min-height:42px}
+section{padding:44px 0 0}
+h2{font-size:28px;margin:0 0 14px;letter-spacing:-.01em}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h4{margin:0 0 6px;color:var(--cy)}
+.card p{margin:0;color:var(--mut);font-size:15px}
+code{font:13.5px ui-monospace,Menlo,monospace;color:#cfe}
+ul.t{columns:2;color:var(--mut);padding-left:18px}
+@media(max-width:860px){ul.t{columns:1}}
+footer{padding:50px 0 60px;color:var(--mut);font-size:14px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:var(--mut)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <span class="tag">Go · Neo4j · WebAssembly</span>
+  <h1>What can the internet reach, and what breaks <em>if this fails?</em></h1>
+  <p class="lead">resource-graph maps cloud resources and how they connect, loads them with a daily ETL that refuses a bad snapshot, and answers two questions fast: what is exposed, and what is affected. The graph below is the real Go code running in your browser.</p>
+  <div class="cta">
+    <a class="btn" href="https://github.com/gerardrecinto/resource-graph">Source on GitHub</a>
+    <a class="btn" href="#run">Run it in one command</a>
+  </div>
+</header>
+
+<div class="lab">
+  <div class="stage">
+    <canvas id="c" aria-label="Resource graph explorer"></canvas>
+    <div class="hint" id="hint">Click a resource to see what depends on it.</div>
+  </div>
+  <div class="side">
+    <h3>Daily snapshot</h3>
+    <div class="row"><button class="btn on" id="d1">Day 1</button><button class="btn" id="d2">Day 2</button></div>
+    <div class="diff" id="diff"></div>
+    <h3>Questions</h3>
+    <div class="row"><button class="btn red" id="exp">Show internet exposure</button></div>
+    <div class="stat"><div class="r"><b id="nExp">0</b>sensitive and reachable</div><div><b id="nAff">0</b>affected by selection</div></div>
+    <h3>Answer from the Go code</h3>
+    <pre id="out">loading WebAssembly...</pre>
+    <div class="legend" id="legend"></div>
+  </div>
+</div>
+
+<section>
+  <h2>How it works</h2>
+  <div class="grid">
+    <div class="card"><h4>1. Collect</h4><p>An inventory snapshot lists resources and edges. An edge <code>A to B</code> means A can reach or uses B. Collectors are plain JSON, so any source can feed it.</p></div>
+    <div class="card"><h4>2. Load, safely</h4><p>The ETL rejects duplicate ids and edges to missing nodes, upserts by id so a repeat run changes nothing, deletes what the run did not see, and refuses a snapshot that lost more than 30% of the nodes.</p></div>
+    <div class="card"><h4>3. Ask</h4><p>A read API answers blast radius, paths and internet exposure with cursor paging, a depth limit and an optional API key. The same suite runs on memory and on Neo4j.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Why Day 2 matters</h2>
+  <p class="lead">Switch to Day 2. A function URL was made public, and a sensitive bucket two hops behind it is now reachable. The batch host that used to read that bucket is gone, so the reconcile deleted it. Nothing in the inventory says "this is a finding"; the graph does.</p>
+</section>
+
+<section id="run">
+  <h2>Run it</h2>
+<pre>git clone https://github.com/gerardrecinto/resource-graph && cd resource-graph
+go run ./cmd/resource-graph serve --inventory testdata/day1.json &amp;
+curl -s localhost:8080/v1/exposed
+curl -s "localhost:8080/v1/blast-radius/role-web?depth=2"</pre>
+  <p style="color:var(--mut)">With Neo4j: <code>docker run -d -p 7474:7474 -e NEO4J_AUTH=neo4j/changeme123 neo4j:5-community</code>, then add <code>--neo4j http://localhost:7474</code> with <code>NEO4J_USER</code> and <code>NEO4J_PASSWORD</code> set.</p>
+</section>
+
+<section>
+  <h2>What the tests check</h2>
+  <ul class="t">
+    <li>Blast radius depth and cycle termination</li>
+    <li>Simple paths with a depth cap</li>
+    <li>Internet exposure with shortest path</li>
+    <li>Duplicate ids and dangling edges rejected</li>
+    <li>Repeat ETL run leaves the same graph</li>
+    <li>Shrunken snapshot refused, last graph kept</li>
+    <li>Stale nodes deleted on reconcile</li>
+    <li>Memory and Neo4j return the same answers</li>
+    <li>Pagination walks every node once</li>
+    <li>Depth limit and API key enforced</li>
+  </ul>
+</section>
+<footer>Built by <a href="https://github.com/gerardrecinto">Gerard Recinto</a>. MIT licensed.</footer>
+</div>
+
+<script src="wasm_exec.js"></script>
+<script>
+const COL={internet:'#fb7185',alb:'#a78bfa',ec2:'#5eead4',iam_role:'#fbbf24',s3:'#60a5fa',rds:'#60a5fa',sqs:'#f0abfc',lambda:'#86efac',secret:'#f87171'};
+const $=id=>document.getElementById(id);
+const cv=$('c'),ctx=cv.getContext('2d');
+let W=0,H=520,dpr=1;
+function size(){dpr=window.devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',size);size();
+$('legend').innerHTML=Object.entries(COL).map(([k,c])=>`<span><i style="background:${c}"></i>${k}</span>`).join('');
+
+let nodes=[],edges=[],pos={},sel=null,hits={},exposedNodes=new Set(),exposedEdges=new Set(),showExp=false,day=1,data={},prev=null;
+const ek=(a,b)=>a+'>'+b;
+
+function setGraph(g){
+  const old=pos;pos={};
+  nodes=g.nodes;edges=g.edges;
+  let i=0;
+  for(const n of nodes){
+    if(old[n.id]){pos[n.id]=old[n.id]}
+    else{const a=i*2.399;pos[n.id]={x:W/2+Math.cos(a)*(60+i*14),y:H/2+Math.sin(a)*(40+i*10),vx:0,vy:0}}
+    i++;
+  }
+  if(pos.internet){pos.internet.x=70;pos.internet.y=H/2;}
+  sel=null;hits={};refresh();
+}
+function step(){
+  const ids=nodes.map(n=>n.id);
+  for(const a of ids)for(const b of ids){if(a>=b)continue;
+    let dx=pos[a].x-pos[b].x,dy=pos[a].y-pos[b].y,d2=dx*dx+dy*dy+.01,f=2600/d2,d=Math.sqrt(d2);
+    pos[a].vx+=dx/d*f;pos[a].vy+=dy/d*f;pos[b].vx-=dx/d*f;pos[b].vy-=dy/d*f}
+  for(const e of edges){const a=pos[e.from],b=pos[e.to];if(!a||!b)continue;
+    let dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy)+.01,f=(d-95)*.02;
+    a.vx+=dx/d*f;a.vy+=dy/d*f;b.vx-=dx/d*f;b.vy-=dy/d*f}
+  for(const id of ids){const p=pos[id];
+    p.vx+=(W/2-p.x)*.002;p.vy+=(H/2-p.y)*.004;
+    if(id==='internet'){p.x+=(70-p.x)*.1;p.y+=(H/2-p.y)*.1;p.vx=p.vy=0;continue}
+    p.vx*=.82;p.vy*=.82;p.x=Math.max(30,Math.min(W-30,p.x+p.vx));p.y=Math.max(30,Math.min(H-30,p.y+p.vy))}
+}
+let t=0;
+function draw(){
+  t+=.016;step();ctx.clearRect(0,0,W,H);
+  for(const e of edges){const a=pos[e.from],b=pos[e.to];if(!a||!b)continue;
+    const hot=showExp&&exposedEdges.has(ek(e.from,e.to));
+    const aff=sel&&(hits[e.from]!==undefined||e.from===sel)&&(hits[e.to]!==undefined||e.to===sel);
+    ctx.strokeStyle=hot?'#fb7185':aff?'#fbbf24':'#2a3a6b';ctx.lineWidth=hot||aff?2.2:1;
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+    const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1;
+    const k=((t*(hot?.5:.25)+(e.from.length+e.to.length)*.13)%1);
+    ctx.fillStyle=hot?'#fb7185':aff?'#fbbf24':'#5b6fb0';ctx.beginPath();ctx.arc(a.x+dx*k,a.y+dy*k,hot?3:2,0,7);ctx.fill();
+    const ax=b.x-dx/d*17,ay=b.y-dy/d*17;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(ax-dx/d*7-dy/d*3.5,ay-dy/d*7+dx/d*3.5);ctx.lineTo(ax-dx/d*7+dy/d*3.5,ay-dy/d*7-dx/d*3.5);ctx.fill();
+  }
+  ctx.font='11px ui-monospace,Menlo,monospace';ctx.textAlign='center';
+  for(const n of nodes){const p=pos[n.id];const c=COL[n.kind]||'#aab';
+    const isHit=hits[n.id]!==undefined,isSel=n.id===sel,exp=showExp&&exposedNodes.has(n.id);
+    if(exp||isSel){ctx.strokeStyle=exp?'#fb7185':'#fff';ctx.globalAlpha=.5+.5*Math.sin(t*5);ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,16+3*Math.sin(t*4),0,7);ctx.stroke();ctx.globalAlpha=1}
+    if(isHit){ctx.strokeStyle='#fbbf24';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(p.x,p.y,15,0,7);ctx.stroke()}
+    ctx.fillStyle=c;ctx.globalAlpha=(sel&&!isHit&&!isSel)?.35:1;
+    ctx.beginPath();ctx.arc(p.x,p.y,n.sensitive?11:8.5,0,7);ctx.fill();
+    if(n.sensitive){ctx.fillStyle='#0a0f1d';ctx.fillText('!',p.x,p.y+4)}
+    ctx.globalAlpha=1;ctx.fillStyle='#cdd7ff';ctx.fillText(n.id,p.x,p.y+27);
+    if(isHit){ctx.fillStyle='#fbbf24';ctx.fillText('hop '+hits[n.id],p.x,p.y-19)}
+  }
+  requestAnimationFrame(draw);
+}
+function pick(x,y){let best=null,bd=22;for(const n of nodes){const p=pos[n.id],d=Math.hypot(p.x-x,p.y-y);if(d<bd){bd=d;best=n.id}}return best}
+cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();const id=pick(e.clientX-r.left,e.clientY-r.top);select(id===sel?null:id)});
+
+function select(id){
+  sel=id;hits={};
+  if(id){const r=JSON.parse(rg.blast(id,6));(r||[]).forEach(h=>hits[h.id]=h.depth);
+    $('out').textContent=`rg.blast("${id}", 6)\n`+JSON.stringify(r||[],null,1);
+    $('hint').textContent=id+': everything that can reach it is outlined. Click it again to clear.'}
+  else{$('hint').textContent='Click a resource to see what depends on it.';showExp?showExposure():($('out').textContent='Select a resource or show exposure.')}
+  $('nAff').textContent=Object.keys(hits).length;
+}
+function showExposure(){
+  const f=JSON.parse(rg.exposed())||[];
+  exposedNodes=new Set();exposedEdges=new Set();
+  for(const x of f){for(let i=0;i<x.path.length;i++){exposedNodes.add(x.path[i]);if(i)exposedEdges.add(ek(x.path[i-1],x.path[i]))}}
+  $('nExp').textContent=f.length;
+  if(!sel)$('out').textContent='rg.exposed()\n'+JSON.stringify(f,null,1);
+}
+function refresh(){
+  const f=JSON.parse(rg.exposed())||[];$('nExp').textContent=f.length;
+  if(showExp)showExposure();
+  $('nAff').textContent=0;
+  if(!sel&&!showExp)$('out').textContent='Select a resource or show exposure.';
+}
+function diff(a,b){
+  if(!a){$('diff').textContent=`${b.nodes.length} resources, ${b.edges.length} edges. Run ${b.run}.`;return}
+  const an=new Set(a.nodes.map(n=>n.id)),bn=new Set(b.nodes.map(n=>n.id));
+  const ae=new Set(a.edges.map(e=>ek(e.from,e.to))),be=new Set(b.edges.map(e=>ek(e.from,e.to)));
+  const rn=[...an].filter(x=>!bn.has(x)),nn=[...bn].filter(x=>!an.has(x));
+  const ne=[...be].filter(x=>!ae.has(x)),re=[...ae].filter(x=>!be.has(x));
+  $('diff').innerHTML=`Run ${b.run}: <b style="color:#86efac">+${ne.length} edge</b>, <b style="color:#fb7185">-${re.length} edges</b>, <b style="color:#fb7185">-${rn.length} resources</b> deleted by the reconcile${nn.length?`, +${nn.length} added`:''}.`;
+}
+function loadDay(d){
+  day=d;$('d1').classList.toggle('on',d===1);$('d2').classList.toggle('on',d===2);
+  const before=d===2?JSON.parse(rg.load(JSON.stringify(data[1]))):null;
+  const g=JSON.parse(rg.load(JSON.stringify(data[d])));
+  if(g.error){$('out').textContent=g.error;return}
+  diff(before,g);
+  setGraph(g);
+}
+$('d1').onclick=()=>loadDay(1);$('d2').onclick=()=>loadDay(2);
+$('exp').onclick=()=>{showExp=!showExp;$('exp').classList.toggle('on',showExp);if(showExp){showExposure()}else{$('out').textContent='Select a resource or show exposure.'}};
+
+(async()=>{
+  const go=new Go();
+  try{
+    const [wasm,d1,d2]=await Promise.all([WebAssembly.instantiateStreaming(fetch('rg.wasm'),go.importObject),fetch('day1.json').then(r=>r.json()),fetch('day2.json').then(r=>r.json())]);
+    data={1:d1,2:d2};go.run(wasm.instance);
+    loadDay(1);requestAnimationFrame(draw);
+  }catch(err){$('out').textContent='Could not start WebAssembly: '+err.message+'\nThe code and tests are on GitHub.'}
+})();
+</script>
+</body>
+</html>

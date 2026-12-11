@@ -1,0 +1,153 @@
+{
+ "run": "2026-12-01",
+ "resources": [
+  {
+   "id": "internet",
+   "kind": "internet",
+   "account": "-"
+  },
+  {
+   "id": "alb-web",
+   "kind": "alb",
+   "account": "prod",
+   "props": {
+    "port": "443"
+   }
+  },
+  {
+   "id": "i-web1",
+   "kind": "ec2",
+   "account": "prod"
+  },
+  {
+   "id": "i-web2",
+   "kind": "ec2",
+   "account": "prod"
+  },
+  {
+   "id": "role-web",
+   "kind": "iam_role",
+   "account": "prod"
+  },
+  {
+   "id": "bucket-assets",
+   "kind": "s3",
+   "account": "prod"
+  },
+  {
+   "id": "rds-orders",
+   "kind": "rds",
+   "account": "prod",
+   "sensitive": true
+  },
+  {
+   "id": "queue-orders",
+   "kind": "sqs",
+   "account": "prod"
+  },
+  {
+   "id": "lambda-report",
+   "kind": "lambda",
+   "account": "analytics"
+  },
+  {
+   "id": "role-report",
+   "kind": "iam_role",
+   "account": "analytics"
+  },
+  {
+   "id": "bucket-pii",
+   "kind": "s3",
+   "account": "analytics",
+   "sensitive": true
+  },
+  {
+   "id": "i-batch",
+   "kind": "ec2",
+   "account": "analytics"
+  },
+  {
+   "id": "role-batch",
+   "kind": "iam_role",
+   "account": "analytics"
+  },
+  {
+   "id": "secret-db",
+   "kind": "secret",
+   "account": "prod",
+   "sensitive": true
+  }
+ ],
+ "edges": [
+  {
+   "from": "internet",
+   "to": "alb-web",
+   "type": "allows"
+  },
+  {
+   "from": "alb-web",
+   "to": "i-web1",
+   "type": "routes"
+  },
+  {
+   "from": "alb-web",
+   "to": "i-web2",
+   "type": "routes"
+  },
+  {
+   "from": "i-web1",
+   "to": "role-web",
+   "type": "assumes"
+  },
+  {
+   "from": "i-web2",
+   "to": "role-web",
+   "type": "assumes"
+  },
+  {
+   "from": "role-web",
+   "to": "bucket-assets",
+   "type": "reads"
+  },
+  {
+   "from": "i-web1",
+   "to": "rds-orders",
+   "type": "connects"
+  },
+  {
+   "from": "i-web2",
+   "to": "queue-orders",
+   "type": "writes"
+  },
+  {
+   "from": "lambda-report",
+   "to": "queue-orders",
+   "type": "reads"
+  },
+  {
+   "from": "lambda-report",
+   "to": "role-report",
+   "type": "assumes"
+  },
+  {
+   "from": "role-report",
+   "to": "bucket-pii",
+   "type": "reads"
+  },
+  {
+   "from": "i-batch",
+   "to": "role-batch",
+   "type": "assumes"
+  },
+  {
+   "from": "role-batch",
+   "to": "bucket-pii",
+   "type": "reads"
+  },
+  {
+   "from": "i-web1",
+   "to": "secret-db",
+   "type": "reads"
+  }
+ ]
+}
